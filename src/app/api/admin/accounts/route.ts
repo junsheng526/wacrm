@@ -188,3 +188,110 @@ export async function PATCH(request: Request) {
     );
   }
 }
+
+export async function POST(request: Request) {
+  try {
+    await requireSuperAdmin();
+    const body = (await request.json().catch(() => null)) as {
+      email?: string;
+      password?: string;
+      companyName?: string;
+      planCode?: string;
+      durationDays?: number;
+    } | null;
+
+    const email = body?.email?.trim().toLowerCase() ?? "";
+    const password = body?.password ?? "";
+    const companyName = body?.companyName?.trim() ?? "";
+
+    if (!email || !email.includes("@")) {
+      return NextResponse.json(
+        { error: "A valid owner email is required" },
+        { status: 400 },
+      );
+    }
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must be at least 8 characters" },
+        { status: 400 },
+      );
+    }
+
+    const planCode = isPlanCode(body?.planCode) ? body.planCode : "trial";
+    const durationDays =
+      typeof body?.durationDays === "number" && body.durationDays > 0
+        ? body.durationDays
+        : planCode === "trial"
+          ? 14
+          : 30;
+
+    const admin = supabaseAdmin();
+    const { data: createdUser, error: userErr } =
+      await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          full_name: companyName || email.split("@")[0],
+        },
+      });
+
+    if (userErr || !createdUser.user) {
+      return NextResponse.json(
+        { error: userErr?.message ?? "Failed to create user" },
+        { status: 400 },
+      );
+    }
+
+    // Look up the auto-provisioned account for this new user
+    const { data: member } = await admin
+      .from("account_members")
+      .select("account_id")
+      .eq("user_id", createdUser.user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (member?.account_id) {
+      if (companyName) {
+        await admin
+          .from("accounts")
+          .update({ name: companyName })
+          .eq("id", member.account_id);
+      }
+
+      const periodEnd = new Date(
+        Date.now() + durationDays * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await admin.from("account_subscriptions").upsert(
+        {
+          account_id: member.account_id,
+          plan_code: planCode,
+          status: planCode === "trial" ? "trialing" : "active",
+          current_period_end: periodEnd,
+          provider: "manual",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "account_id" },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        userId: createdUser.user.id,
+        email: createdUser.user.email,
+        accountId: member?.account_id ?? null,
+      },
+      { status: 201 },
+    );
+  } catch (err) {
+    if (err instanceof SuperAdminAuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    console.error("[POST /api/admin/accounts]", err);
+    return NextResponse.json(
+      { error: "Failed to create tenant account" },
+      { status: 500 },
+    );
+  }
+}
