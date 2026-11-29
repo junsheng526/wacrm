@@ -23,9 +23,9 @@ export const THEME_IDS = [
 
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const DEFAULT_THEME: ThemeId = "violet";
+export const DEFAULT_THEME: ThemeId = "amber";
 
-export const STORAGE_KEY = "wacrm.theme";
+export const STORAGE_KEY = "codify-crm.theme";
 
 /**
  * MODE — the light/dark dimension, orthogonal to the accent theme.

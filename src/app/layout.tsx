@@ -30,8 +30,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const metadata: Metadata = {
   title: {
-    default: "wacrm",
-    template: "%s — wacrm",
+    default: "Codify Studio CRM",
+    template: "%s — Codify Studio CRM",
   },
   robots: {
     index: false,
@@ -48,7 +48,7 @@ const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#020617",
+  themeColor: "#101010",
   colorScheme: "dark light",
 };
 

@@ -15,7 +15,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MessageSquare, UsersRound } from "lucide-react";
+import { MessageSquare, UsersRound, Check } from "lucide-react";
+import { CodifyLogo } from "@/components/brand/codify-logo";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless it sits under a Suspense boundary. We split the form into
@@ -84,25 +85,74 @@ function LoginPageInner() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-card">
-        <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            {inviteToken ? (
-              <UsersRound className="h-6 w-6 text-primary" />
-            ) : (
-              <MessageSquare className="h-6 w-6 text-primary" />
-            )}
-          </div>
-          <CardTitle className="text-xl text-foreground">
-            {inviteToken ? t('titleAccept') : t('titleWelcome')}
-          </CardTitle>
-          <CardDescription className="text-muted-foreground">
-            {inviteToken
-              ? t('descAccept')
-              : t('descWelcome')}
-          </CardDescription>
-        </CardHeader>
+    <div className="grid min-h-screen bg-background lg:grid-cols-2">
+      {/* Left Codify Studio brand panel */}
+      <div className="hidden flex-col justify-between border-r border-border bg-[#101010] p-12 text-white lg:flex">
+        <div>
+          <CodifyLogo size="md" className="[&_span]:text-white" />
+        </div>
+
+        <div className="max-w-md space-y-6">
+          <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#facc15]">
+            WhatsApp Business CRM · Malaysia
+          </p>
+          <h1 className="text-4xl font-semibold leading-tight tracking-tight text-white">
+            One official WhatsApp number for your entire team.
+          </h1>
+          <p className="text-sm leading-relaxed text-neutral-400">
+            Shared multi-agent inbox, MYR sales pipelines, Meta-approved
+            broadcasts, and AI auto-replies — built for Malaysian businesses.
+          </p>
+          <ul className="space-y-2.5 pt-2 text-sm text-neutral-300">
+            {[
+              "Official Meta Cloud API — zero unofficial ban risk",
+              "Built-in MYR pipelines, broadcasts & automations",
+              "AES-256-GCM encrypted tokens & PDPA-ready isolation",
+            ].map((item) => (
+              <li key={item} className="flex items-center gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#eab308]/15 text-[#facc15]">
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="flex items-center justify-between text-xs text-neutral-500">
+          <span>© {new Date().getFullYear()} Codify Studio</span>
+          <a
+            href="https://codifystudio.com.my/crm"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-neutral-400 transition-colors hover:text-[#facc15]"
+          >
+            codifystudio.com.my
+          </a>
+        </div>
+      </div>
+
+      {/* Right Sign-In form */}
+      <div className="flex flex-col items-center justify-center px-4 py-12">
+        <div className="mb-8 lg:hidden">
+          <CodifyLogo size="md" />
+        </div>
+        <Card className="w-full max-w-md border-border bg-card shadow-sm">
+          <CardHeader className="items-center text-center">
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-lg bg-[#eab308]/15 text-[#ca8a04] dark:text-[#facc15]">
+              {inviteToken ? (
+                <UsersRound className="h-5 w-5" />
+              ) : (
+                <MessageSquare className="h-5 w-5" />
+              )}
+            </div>
+            <CardTitle className="text-xl text-foreground">
+              {inviteToken ? t('titleAccept') : t('titleWelcome')}
+            </CardTitle>
+            <CardDescription className="text-muted-foreground">
+              {inviteToken ? t('descAccept') : t('descWelcome')}
+            </CardDescription>
+          </CardHeader>
         <CardContent>
           <form onSubmit={handleLogin} className="flex flex-col gap-4">
             {linkErrorMessage && !error && (
@@ -177,6 +227,7 @@ function LoginPageInner() {
           </p>
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

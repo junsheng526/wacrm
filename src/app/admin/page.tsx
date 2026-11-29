@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CodifyLogo } from "@/components/brand/codify-logo";
 import type { PlanCode, SubscriptionStatus } from "@/lib/billing/plans";
 
 interface TenantRow {
@@ -115,9 +116,10 @@ export default function SuperAdminPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
+        <div className="space-y-1">
+          <CodifyLogo size="md" />
+          <h1 className="pt-1 text-xl font-semibold tracking-tight">
             SaaS Back-Office Portal
           </h1>
           <p className="text-sm text-muted-foreground">
