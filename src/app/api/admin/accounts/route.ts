@@ -25,7 +25,7 @@ export async function GET() {
         admin
           .from("whatsapp_config")
           .select("account_id, phone_number_id, is_registered"),
-        admin.from("account_members").select("account_id, role"),
+        admin.from("profiles").select("account_id, account_role"),
         admin.from("contacts").select("account_id"),
       ]);
 

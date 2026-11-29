@@ -176,7 +176,18 @@ export async function POST(request: Request) {
   try {
     const ctx = await requireRole("admin");
 
-    await assertWithinPlanLimit(ctx.accountId, "agents", 1);
+    const { count: pendingInvites } = await ctx.supabase
+      .from("account_invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("account_id", ctx.accountId)
+      .is("accepted_at", null)
+      .gt("expires_at", new Date().toISOString());
+
+    await assertWithinPlanLimit(
+      ctx.accountId,
+      "agents",
+      (pendingInvites ?? 0) + 1,
+    );
 
     // 30/min per user. The Members tab is a clicks-only UI so any
     // legitimate admin is far below this; the cap exists to keep

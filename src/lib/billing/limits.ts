@@ -120,7 +120,7 @@ export async function getAccountUsage(
 
   const [membersRes, contactsRes, broadcastsRes] = await Promise.all([
     admin
-      .from("account_members")
+      .from("profiles")
       .select("user_id", { count: "exact", head: true })
       .eq("account_id", accountId),
     admin
