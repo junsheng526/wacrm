@@ -270,7 +270,10 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
           <ul className="flex flex-col gap-1">
             {bottomNavItems.map((item) => {
-              const isActive = pathname.startsWith(item.href);
+              const isActive =
+                item.href === "/settings"
+                  ? pathname === "/settings"
+                  : pathname.startsWith(item.href);
               return (
                 <li key={item.href}>
                   <Link
