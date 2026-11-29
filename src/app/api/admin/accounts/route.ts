@@ -1,0 +1,190 @@
+import { NextResponse } from "next/server";
+import {
+  requireSuperAdmin,
+  SuperAdminAuthError,
+} from "@/lib/auth/super-admin";
+import { supabaseAdmin } from "@/lib/ai/admin-client";
+import {
+  isPlanCode,
+  isSubscriptionStatus,
+  type PlanLimits,
+} from "@/lib/billing/plans";
+
+export async function GET() {
+  try {
+    await requireSuperAdmin();
+    const admin = supabaseAdmin();
+
+    const [accountsRes, subsRes, waRes, membersRes, contactsRes] =
+      await Promise.all([
+        admin
+          .from("accounts")
+          .select("id, name, default_currency, created_at")
+          .order("created_at", { ascending: false }),
+        admin.from("account_subscriptions").select("*"),
+        admin
+          .from("whatsapp_config")
+          .select("account_id, phone_number_id, is_registered"),
+        admin.from("account_members").select("account_id, role"),
+        admin.from("contacts").select("account_id"),
+      ]);
+
+    const subsByAccount = new Map(
+      (subsRes.data ?? []).map((s) => [s.account_id as string, s]),
+    );
+    const waByAccount = new Map(
+      (waRes.data ?? []).map((w) => [w.account_id as string, w]),
+    );
+
+    const agentCounts = new Map<string, number>();
+    for (const m of membersRes.data ?? []) {
+      const id = m.account_id as string;
+      agentCounts.set(id, (agentCounts.get(id) ?? 0) + 1);
+    }
+
+    const contactCounts = new Map<string, number>();
+    for (const c of contactsRes.data ?? []) {
+      const id = c.account_id as string;
+      contactCounts.set(id, (contactCounts.get(id) ?? 0) + 1);
+    }
+
+    const tenants = (accountsRes.data ?? []).map((acc) => {
+      const sub = subsByAccount.get(acc.id);
+      const wa = waByAccount.get(acc.id);
+      return {
+        id: acc.id,
+        name: acc.name,
+        default_currency: acc.default_currency,
+        created_at: acc.created_at,
+        whatsapp_connected: Boolean(wa?.phone_number_id),
+        agents: agentCounts.get(acc.id) ?? 0,
+        contacts: contactCounts.get(acc.id) ?? 0,
+        subscription: sub ?? {
+          account_id: acc.id,
+          plan_code: "trial",
+          status: "trialing",
+          current_period_end: null,
+          provider: "manual",
+          custom_limits: {},
+          notes: null,
+        },
+      };
+    });
+
+    return NextResponse.json({ tenants });
+  } catch (err) {
+    if (err instanceof SuperAdminAuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    console.error("[GET /api/admin/accounts]", err);
+    return NextResponse.json(
+      { error: "Failed to load tenant accounts" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const operator = await requireSuperAdmin();
+    const body = (await request.json().catch(() => null)) as {
+      accountId?: string;
+      planCode?: string;
+      status?: string;
+      extendDays?: number;
+      manualAmountMyr?: number;
+      manualRef?: string;
+      notes?: string;
+      customLimits?: Partial<PlanLimits>;
+    } | null;
+
+    if (!body?.accountId) {
+      return NextResponse.json(
+        { error: "accountId is required" },
+        { status: 400 },
+      );
+    }
+
+    const admin = supabaseAdmin();
+    const { data: existing } = await admin
+      .from("account_subscriptions")
+      .select("*")
+      .eq("account_id", body.accountId)
+      .maybeSingle();
+
+    const planCode = isPlanCode(body.planCode)
+      ? body.planCode
+      : (existing?.plan_code ?? "trial");
+
+    const status = isSubscriptionStatus(body.status)
+      ? body.status
+      : (existing?.status ?? "active");
+
+    let currentPeriodEnd =
+      existing?.current_period_end ??
+      new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+    if (typeof body.extendDays === "number" && body.extendDays > 0) {
+      const base =
+        Date.parse(currentPeriodEnd) > Date.now()
+          ? Date.parse(currentPeriodEnd)
+          : Date.now();
+      currentPeriodEnd = new Date(
+        base + body.extendDays * 24 * 60 * 60 * 1000,
+      ).toISOString();
+    }
+
+    const { data: updated, error } = await admin
+      .from("account_subscriptions")
+      .upsert(
+        {
+          account_id: body.accountId,
+          plan_code: planCode,
+          status,
+          current_period_end: currentPeriodEnd,
+          provider: existing?.provider ?? "manual",
+          custom_limits: body.customLimits ?? existing?.custom_limits ?? {},
+          notes: body.notes ?? existing?.notes ?? null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "account_id" },
+      )
+      .select("*")
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // Optionally log a manual DuitNow / bank transfer receipt
+    if (
+      typeof body.manualAmountMyr === "number" &&
+      body.manualAmountMyr > 0
+    ) {
+      await admin.from("billing_payments").insert({
+        account_id: body.accountId,
+        plan_code: planCode,
+        billing_cycle:
+          body.extendDays && body.extendDays >= 300 ? "annual" : "monthly",
+        amount_myr_sen: Math.round(body.manualAmountMyr * 100),
+        currency: "MYR",
+        status: "paid",
+        provider: "manual",
+        provider_ref: body.manualRef?.trim() || `manual-${Date.now()}`,
+        metadata: { recorded_by: operator.email },
+        paid_at: new Date().toISOString(),
+      });
+    }
+
+    return NextResponse.json({ subscription: updated });
+  } catch (err) {
+    if (err instanceof SuperAdminAuthError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    console.error("[PATCH /api/admin/accounts]", err);
+    return NextResponse.json(
+      { error: "Failed to update tenant subscription" },
+      { status: 500 },
+    );
+  }
+}

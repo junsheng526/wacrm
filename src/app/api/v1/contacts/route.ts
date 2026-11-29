@@ -9,6 +9,7 @@
 // ============================================================
 
 import { requireApiKey } from '@/lib/auth/api-context';
+import { assertWithinPlanLimit, PlanLimitError } from '@/lib/billing/limits';
 import { ok, okList, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
   parseListParams,
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'contacts:write');
+    await assertWithinPlanLimit(ctx.accountId, 'contacts', 1);
 
     const body = (await request.json().catch(() => null)) as Record<
       string,
@@ -137,6 +139,9 @@ export async function POST(request: Request) {
     const contact = await getContactById(ctx.supabase, ctx.accountId, id);
     return ok(contact, created ? 201 : 200);
   } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return fail('plan_limit_exceeded', err.message, err.status);
+    }
     if (err instanceof ContactError) {
       return fail(
         err.status === 400 ? 'bad_request' : 'internal',

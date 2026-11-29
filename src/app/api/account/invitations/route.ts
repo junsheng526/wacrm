@@ -28,6 +28,11 @@ import {
 } from "@/lib/auth/invitations";
 import { isAccountRole } from "@/lib/auth/roles";
 import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from "@/lib/billing/limits";
+import {
   checkRateLimit,
   rateLimitResponse,
   RATE_LIMITS,
@@ -171,6 +176,8 @@ export async function POST(request: Request) {
   try {
     const ctx = await requireRole("admin");
 
+    await assertWithinPlanLimit(ctx.accountId, "agents", 1);
+
     // 30/min per user. The Members tab is a clicks-only UI so any
     // legitimate admin is far below this; the cap exists to keep
     // a script run in a loop or a compromised admin session from
@@ -251,6 +258,7 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitErrorResponse(err);
     return toErrorResponse(err);
   }
 }

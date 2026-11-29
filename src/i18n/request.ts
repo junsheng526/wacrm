@@ -1,6 +1,6 @@
 import { getRequestConfig } from 'next-intl/server';
 
-const SUPPORTED_LOCALES = ['en', 'pt', 'es', 'ko'] as const;
+const SUPPORTED_LOCALES = ['en', 'ms', 'pt', 'es', 'ko'] as const;
 
 export default getRequestConfig(async () => {
   // Keep the runtime locale in sync with the build-time catalogue alias.
@@ -24,5 +24,6 @@ export default getRequestConfig(async () => {
   return {
     locale,
     messages,
+    timeZone: process.env.NEXT_PUBLIC_APP_TIMEZONE || 'Asia/Kuala_Lumpur',
   };
 });

@@ -2464,6 +2464,7 @@
     "description": "Self-hostable CRM template for WhatsApp."
   },
   "Currency": {
+    "MYR": "Malaysian Ringgit",
     "USD": "US Dollar",
     "EUR": "Euro",
     "GBP": "British Pound",
