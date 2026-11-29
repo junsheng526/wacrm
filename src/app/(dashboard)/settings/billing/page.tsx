@@ -66,7 +66,34 @@ export default function BillingSettingsPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  function openDuitNowWhatsApp(planCode?: Exclude<PlanCode, "trial">) {
+    if (!data?.duitnowWhatsapp) {
+      toast.error("Support WhatsApp number is not configured yet");
+      return;
+    }
+    const plan = planCode ? PLANS[planCode] : null;
+    const priceSen = plan
+      ? cycle === "annual"
+        ? plan.annualMyrSen
+        : plan.monthlyMyrSen
+      : null;
+    const message = plan
+      ? `Hi Codify Studio, I would like to pay via DuitNow/Bank Transfer for the ${plan.name} plan (${cycle}, ${formatMyrFromSen(priceSen ?? 0)}). Account ID: ${data.subscription.account_id}`
+      : `Hi Codify Studio, I would like to pay via DuitNow/Bank Transfer for account ${data.subscription.account_id}`;
+    window.open(
+      `https://wa.me/${data.duitnowWhatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
+
   async function handleCheckout(planCode: Exclude<PlanCode, "trial">) {
+    // Soft-launch path: no Billplz yet → open WhatsApp for DuitNow / bank transfer.
+    if (!data?.gatewayConfigured) {
+      openDuitNowWhatsApp(planCode);
+      return;
+    }
+
     setCheckingOut(planCode);
     try {
       const res = await fetch("/api/billing/checkout", {
@@ -146,16 +173,13 @@ export default function BillingSettingsPage() {
             </p>
           </div>
           {data.duitnowWhatsapp && (
-            <a
-              href={`https://wa.me/${data.duitnowWhatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(
-                `Hi, I would like to pay via DuitNow/Bank Transfer for account ${subscription.account_id}`,
-              )}`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => openDuitNowWhatsApp()}
               className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent"
             >
               Pay via DuitNow / Bank Transfer
-            </a>
+            </button>
           )}
         </div>
 
@@ -274,16 +298,21 @@ export default function BillingSettingsPage() {
 
                 <button
                   type="button"
-                  disabled={checkingOut !== null || !data.gatewayConfigured}
+                  disabled={
+                    checkingOut !== null ||
+                    (!data.gatewayConfigured && !data.duitnowWhatsapp)
+                  }
                   onClick={() => handleCheckout(code)}
                   className="mt-6 w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >
                   {checkingOut === code
                     ? "Redirecting..."
-                    : isCurrent
-                      ? "Renew / Extend"
-                      : data.gatewayConfigured
-                        ? "Pay via FPX / Card"
+                    : data.gatewayConfigured
+                      ? isCurrent
+                        ? "Renew / Extend"
+                        : "Pay via FPX / Card"
+                      : isCurrent
+                        ? "Renew via DuitNow"
                         : "Contact Support (DuitNow)"}
                 </button>
               </div>
