@@ -3,6 +3,7 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import {
   getAccountSubscription,
   getAccountUsage,
+  getSeatOverageState,
   isSubscriptionActive,
 } from "@/lib/billing/limits";
 import { PLANS, resolveEffectiveLimits } from "@/lib/billing/plans";
@@ -12,9 +13,10 @@ import { supabaseAdmin } from "@/lib/ai/admin-client";
 export async function GET() {
   try {
     const ctx = await requireRole("viewer");
-    const [subscription, usage, paymentsRes] = await Promise.all([
+    const [subscription, usage, seatOverage, paymentsRes] = await Promise.all([
       getAccountSubscription(ctx.accountId),
       getAccountUsage(ctx.accountId),
+      getSeatOverageState(ctx.accountId),
       supabaseAdmin()
         .from("billing_payments")
         .select(
@@ -36,6 +38,7 @@ export async function GET() {
       plan: PLANS[subscription.plan_code],
       limits: effectiveLimits,
       usage,
+      seatOverage,
       payments: paymentsRes.data ?? [],
       gatewayConfigured: isBillplzConfigured(),
       duitnowWhatsapp: process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? null,

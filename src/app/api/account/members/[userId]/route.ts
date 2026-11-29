@@ -19,6 +19,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { isAccountRole } from "@/lib/auth/roles";
+import { clearSeatGraceIfUnderLimit } from "@/lib/billing/limits";
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -117,6 +118,12 @@ export async function DELETE(
     });
 
     if (error) return rpcErrorToResponse(error);
+
+    // Removing a seat may bring the account back under quota — drop
+    // any leftover grace marker so a later re-overage starts fresh.
+    await clearSeatGraceIfUnderLimit(ctx.accountId).catch((err) => {
+      console.error("[DELETE members] clear seat grace failed:", err);
+    });
 
     return NextResponse.json({ ok: true, newPersonalAccountId: data });
   } catch (err) {

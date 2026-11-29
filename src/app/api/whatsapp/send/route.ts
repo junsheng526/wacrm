@@ -13,6 +13,7 @@ import {
 } from '@/lib/whatsapp/send-message'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import {
+  assertSeatOverageAllowsSends,
   assertSubscriptionActive,
   PlanLimitError,
   planLimitErrorResponse,
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
     // to DB"). RLS can't un-send that, so the role check belongs here.
     const { supabase, accountId, userId } = await requireRole('agent')
     await assertSubscriptionActive(accountId)
+    await assertSeatOverageAllowsSends(accountId)
 
     // Per-user rate limit. Bucket key is scoped to this route so
     // `/broadcast` has an independent budget.

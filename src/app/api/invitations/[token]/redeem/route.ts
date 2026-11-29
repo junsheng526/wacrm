@@ -21,6 +21,12 @@ import { NextResponse } from "next/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 
 import { hashInviteToken } from "@/lib/auth/invitations";
+import { supabaseAdmin } from "@/lib/ai/admin-client";
+import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from "@/lib/billing/limits";
 import {
   checkRateLimit,
   getClientIp,
@@ -77,8 +83,30 @@ export async function POST(
     return NextResponse.json({ error: t('common.unauthorized') }, { status: 401 });
   }
 
+  const tokenHash = hashInviteToken(token);
+
+  // Enforce the target account's seat quota before the RPC mutates
+  // membership — otherwise a pending invite created under a higher
+  // plan can still be redeemed after a Starter downgrade.
+  try {
+    const { data: invite } = await supabaseAdmin()
+      .from("account_invitations")
+      .select("account_id")
+      .eq("token_hash", tokenHash)
+      .is("accepted_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+
+    if (invite?.account_id) {
+      await assertWithinPlanLimit(invite.account_id as string, "agents", 1);
+    }
+  } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitErrorResponse(err);
+    throw err;
+  }
+
   const { data: accountId, error } = await supabase.rpc("redeem_invitation", {
-    p_token_hash: hashInviteToken(token),
+    p_token_hash: tokenHash,
   });
 
   if (error) return rpcErrorToResponse(error);

@@ -5,8 +5,14 @@ import {
 } from "@/lib/auth/super-admin";
 import { supabaseAdmin } from "@/lib/ai/admin-client";
 import {
+  computeSeatGraceUntilIso,
+  getAccountUsage,
+  withSeatGraceUntil,
+} from "@/lib/billing/limits";
+import {
   isPlanCode,
   isSubscriptionStatus,
+  resolveEffectiveLimits,
   type PlanLimits,
 } from "@/lib/billing/plans";
 
@@ -134,6 +140,25 @@ export async function PATCH(request: Request) {
       ).toISOString();
     }
 
+    let customLimits = body.customLimits ?? existing?.custom_limits ?? {};
+    const nextLimits = resolveEffectiveLimits(planCode, customLimits);
+    const usage = await getAccountUsage(body.accountId);
+    const planChanged =
+      Boolean(body.planCode) && body.planCode !== existing?.plan_code;
+
+    if (usage.agents > nextLimits.maxAgents) {
+      // Downgrade (or any plan change) that leaves the account over
+      // seats: start / refresh the 7-day send grace window.
+      if (planChanged || !existing) {
+        customLimits = withSeatGraceUntil(
+          customLimits,
+          computeSeatGraceUntilIso(),
+        );
+      }
+    } else {
+      customLimits = withSeatGraceUntil(customLimits, null);
+    }
+
     const { data: updated, error } = await admin
       .from("account_subscriptions")
       .upsert(
@@ -143,7 +168,7 @@ export async function PATCH(request: Request) {
           status,
           current_period_end: currentPeriodEnd,
           provider: existing?.provider ?? "manual",
-          custom_limits: body.customLimits ?? existing?.custom_limits ?? {},
+          custom_limits: customLimits,
           notes: body.notes ?? existing?.notes ?? null,
           updated_at: new Date().toISOString(),
         },

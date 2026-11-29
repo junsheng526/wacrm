@@ -45,6 +45,25 @@ export type LimitedResource =
   | "ai"
   | "public_api";
 
+/** Days an over-seat account can keep sending after a downgrade. */
+export const SEAT_GRACE_DAYS = 7;
+
+/** Extra keys stored inside `account_subscriptions.custom_limits` JSONB. */
+export type CustomLimitsPayload = Partial<PlanLimits> & {
+  seatGraceUntil?: string | null;
+};
+
+export interface SeatOverageState {
+  overLimit: boolean;
+  agents: number;
+  maxAgents: number;
+  excess: number;
+  /** ISO timestamp when the grace window ends; null when not over limit. */
+  graceUntil: string | null;
+  /** True once grace has expired while still over the seat quota. */
+  sendsLocked: boolean;
+}
+
 export class PlanLimitError extends Error {
   readonly status = 402;
   readonly code: string;
@@ -54,6 +73,127 @@ export class PlanLimitError extends Error {
     this.name = "PlanLimitError";
     this.code = code;
   }
+}
+
+function asCustomLimits(value: unknown): CustomLimitsPayload {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as CustomLimitsPayload;
+}
+
+export function readSeatGraceUntil(customLimits: unknown): string | null {
+  const raw = asCustomLimits(customLimits).seatGraceUntil;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+export function withSeatGraceUntil(
+  customLimits: unknown,
+  seatGraceUntil: string | null,
+): CustomLimitsPayload {
+  const base = { ...asCustomLimits(customLimits) };
+  if (seatGraceUntil) {
+    base.seatGraceUntil = seatGraceUntil;
+  } else {
+    delete base.seatGraceUntil;
+  }
+  return base;
+}
+
+export function computeSeatGraceUntilIso(fromMs = Date.now()): string {
+  return new Date(
+    fromMs + SEAT_GRACE_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+}
+
+/**
+ * Seat overage after a plan downgrade: existing members stay, but
+ * growth is blocked and outbound sends lock once the grace window ends.
+ */
+export async function getSeatOverageState(
+  accountId: string,
+): Promise<SeatOverageState> {
+  const [sub, usage] = await Promise.all([
+    getAccountSubscription(accountId),
+    getAccountUsage(accountId),
+  ]);
+  const limits = resolveEffectiveLimits(sub.plan_code, sub.custom_limits);
+  const excess = Math.max(0, usage.agents - limits.maxAgents);
+  if (excess === 0) {
+    return {
+      overLimit: false,
+      agents: usage.agents,
+      maxAgents: limits.maxAgents,
+      excess: 0,
+      graceUntil: null,
+      sendsLocked: false,
+    };
+  }
+
+  let graceUntil = readSeatGraceUntil(sub.custom_limits);
+  if (!graceUntil) {
+    // First time we notice this overage (e.g. accounts already
+    // over-seat before this feature shipped): start a fresh grace
+    // window and persist it so the clock doesn't reset on every load.
+    graceUntil = computeSeatGraceUntilIso();
+    const admin = supabaseAdmin();
+    void admin
+      .from("account_subscriptions")
+      .update({
+        custom_limits: withSeatGraceUntil(sub.custom_limits, graceUntil),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("account_id", accountId)
+      .then(({ error }) => {
+        if (error) {
+          console.error("[getSeatOverageState] persist grace failed:", error);
+        }
+      });
+  }
+
+  const graceEndMs = Date.parse(graceUntil);
+
+  return {
+    overLimit: true,
+    agents: usage.agents,
+    maxAgents: limits.maxAgents,
+    excess,
+    graceUntil,
+    sendsLocked: Number.isFinite(graceEndMs) && graceEndMs <= Date.now(),
+  };
+}
+
+/** Blocks outbound WhatsApp sends after seat-overage grace expires. */
+export async function assertSeatOverageAllowsSends(
+  accountId: string,
+): Promise<void> {
+  const state = await getSeatOverageState(accountId);
+  if (!state.sendsLocked) return;
+  throw new PlanLimitError(
+    `Team seat limit exceeded (${state.agents}/${state.maxAgents}). Remove ${state.excess} teammate${state.excess === 1 ? "" : "s"} or upgrade your plan to resume sending.`,
+    "SEAT_OVERAGE_LOCKED",
+  );
+}
+
+/** Clears stored grace once the account is back under its seat quota. */
+export async function clearSeatGraceIfUnderLimit(
+  accountId: string,
+): Promise<void> {
+  const sub = await getAccountSubscription(accountId);
+  if (!readSeatGraceUntil(sub.custom_limits)) return;
+
+  const usage = await getAccountUsage(accountId);
+  const limits = resolveEffectiveLimits(sub.plan_code, sub.custom_limits);
+  if (usage.agents > limits.maxAgents) return;
+
+  const admin = supabaseAdmin();
+  await admin
+    .from("account_subscriptions")
+    .update({
+      custom_limits: withSeatGraceUntil(sub.custom_limits, null),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("account_id", accountId);
 }
 
 export function planLimitErrorResponse(err: PlanLimitError): NextResponse {

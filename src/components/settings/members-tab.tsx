@@ -133,6 +133,15 @@ export function MembersTab() {
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [maxAgents, setMaxAgents] = useState<number | null>(null);
+  const [seatOverage, setSeatOverage] = useState<{
+    overLimit: boolean;
+    agents: number;
+    maxAgents: number;
+    excess: number;
+    graceUntil: string | null;
+    sendsLocked: boolean;
+  } | null>(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
@@ -142,11 +151,12 @@ export function MembersTab() {
 
   const loadEverything = useCallback(async () => {
     try {
-      const [mres, ires] = await Promise.all([
+      const [mres, ires, sres] = await Promise.all([
         fetch('/api/account/members', { cache: 'no-store' }),
         canManageMembers
           ? fetch('/api/account/invitations', { cache: 'no-store' })
           : Promise.resolve(null),
+        fetch('/api/billing/subscription', { cache: 'no-store' }),
       ]);
 
       if (!mres.ok) {
@@ -167,6 +177,26 @@ export function MembersTab() {
         setInvitations(idata.invitations);
       } else {
         setInvitations([]);
+      }
+
+      if (sres.ok) {
+        const sdata = (await sres.json()) as {
+          limits?: { maxAgents?: number };
+          seatOverage?: {
+            overLimit: boolean;
+            agents: number;
+            maxAgents: number;
+            excess: number;
+            graceUntil: string | null;
+            sendsLocked: boolean;
+          };
+        };
+        setMaxAgents(
+          typeof sdata.limits?.maxAgents === 'number'
+            ? sdata.limits.maxAgents
+            : null,
+        );
+        setSeatOverage(sdata.seatOverage ?? null);
       }
     } catch (err) {
       console.error('[MembersTab] load error:', err);
@@ -280,6 +310,11 @@ export function MembersTab() {
     );
   }
 
+  const reservedSeats = members.length + invitations.length;
+  const atSeatCap =
+    typeof maxAgents === 'number' ? reservedSeats >= maxAgents : false;
+  const canInvite = !atSeatCap && !seatOverage?.overLimit;
+
   return (
     <section className="animate-in fade-in-50 space-y-6 duration-200">
       <SettingsPanelHead
@@ -287,13 +322,56 @@ export function MembersTab() {
         description={t('description')}
         action={
           <RequireRole min="admin">
-            <Button onClick={() => setInviteOpen(true)}>
+            <Button
+              onClick={() => setInviteOpen(true)}
+              disabled={!canInvite}
+              title={
+                !canInvite
+                  ? t('inviteDisabledLimit', {
+                      max: maxAgents ?? seatOverage?.maxAgents ?? 0,
+                    })
+                  : undefined
+              }
+            >
               <Plus className="size-4" />
               {t('inviteMember')}
             </Button>
           </RequireRole>
         }
       />
+
+      {seatOverage?.overLimit && (
+        <div
+          className={`flex gap-3 rounded-lg border px-4 py-3 text-sm ${
+            seatOverage.sendsLocked
+              ? 'border-destructive/40 bg-destructive/10 text-destructive'
+              : 'border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-100'
+          }`}
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <div className="space-y-1">
+            <p className="font-medium">
+              {seatOverage.sendsLocked
+                ? t('overLimitLockedTitle')
+                : t('overLimitTitle')}
+            </p>
+            <p className="opacity-90">
+              {t('overLimitBody', {
+                agents: seatOverage.agents,
+                max: seatOverage.maxAgents,
+                excess: seatOverage.excess,
+              })}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!seatOverage?.overLimit && atSeatCap && typeof maxAgents === 'number' && (
+        <div className="flex gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <p>{t('atCapBody', { max: maxAgents })}</p>
+        </div>
+      )}
 
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}

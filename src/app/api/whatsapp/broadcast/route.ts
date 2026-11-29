@@ -17,6 +17,7 @@ import {
 } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
 import {
+  assertSeatOverageAllowsSends,
   assertWithinPlanLimit,
   PlanLimitError,
   planLimitErrorResponse,
@@ -81,6 +82,7 @@ export async function POST(request: Request) {
     // Nothing about that is recoverable after the fact, so the check has
     // to happen here.
     const { supabase, accountId, userId } = await requireRole('agent')
+    await assertSeatOverageAllowsSends(accountId)
     await assertWithinPlanLimit(accountId, 'broadcasts', 1)
 
     // Per-user broadcast budget. Note: this limits how often a user

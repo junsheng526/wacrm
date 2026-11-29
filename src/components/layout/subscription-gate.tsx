@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { PlanLimits } from "@/lib/billing/plans";
+import type { SeatOverageState } from "@/lib/billing/limits";
 
 interface SubState {
   active: boolean;
@@ -11,6 +12,14 @@ interface SubState {
   planCode: string;
   limits: PlanLimits;
   duitnowWhatsapp: string | null;
+  seatOverage: SeatOverageState | null;
+}
+
+function formatGraceDaysLeft(graceUntil: string | null): number | null {
+  if (!graceUntil) return null;
+  const ms = Date.parse(graceUntil) - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  return Math.max(0, Math.ceil(ms / (24 * 60 * 60 * 1000)));
 }
 
 export function SubscriptionGate({ children }: { children: React.ReactNode }) {
@@ -29,6 +38,7 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
             planCode: data.subscription.plan_code,
             limits: data.limits,
             duitnowWhatsapp: data.duitnowWhatsapp ?? null,
+            seatOverage: data.seatOverage ?? null,
           });
         }
       })
@@ -131,5 +141,54 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  const overage = sub.seatOverage;
+  const graceDaysLeft = overage?.overLimit
+    ? formatGraceDaysLeft(overage.graceUntil)
+    : null;
+
+  return (
+    <>
+      {overage?.overLimit && (
+        <div
+          className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+            overage.sendsLocked
+              ? "border-destructive/40 bg-destructive/10 text-destructive"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-100"
+          }`}
+        >
+          <p className="font-medium">
+            {overage.sendsLocked
+              ? "Outbound messaging is locked — team seats over plan limit"
+              : "Team seats over plan limit"}
+          </p>
+          <p className="mt-1 opacity-90">
+            You have {overage.agents} members but your plan allows{" "}
+            {overage.maxAgents}. Remove {overage.excess} teammate
+            {overage.excess === 1 ? "" : "s"} or{" "}
+            <Link href="/settings/billing" className="underline underline-offset-2">
+              upgrade
+            </Link>
+            .
+            {!overage.sendsLocked && graceDaysLeft !== null && (
+              <>
+                {" "}
+                Sending stays available for {graceDaysLeft} more day
+                {graceDaysLeft === 1 ? "" : "s"}.
+              </>
+            )}
+            {overage.sendsLocked && (
+              <> Sending resumes once you are back within the seat limit.</>
+            )}{" "}
+            <Link
+              href="/settings?tab=members"
+              className="underline underline-offset-2"
+            >
+              Manage team members
+            </Link>
+          </p>
+        </div>
+      )}
+      {children}
+    </>
+  );
 }

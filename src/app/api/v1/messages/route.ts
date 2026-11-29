@@ -35,6 +35,10 @@ import { after } from 'next/server';
 
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
+import {
+  assertSeatOverageAllowsSends,
+  PlanLimitError,
+} from '@/lib/billing/limits';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import {
   sendMessageToConversation,
@@ -47,6 +51,7 @@ import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 export async function POST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'messages:send');
+    await assertSeatOverageAllowsSends(ctx.accountId);
 
     const body = (await request.json().catch(() => null)) as Record<
       string,
@@ -151,6 +156,9 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     if (err instanceof SendMessageError) {
+      return fail(err.code, err.message, err.status);
+    }
+    if (err instanceof PlanLimitError) {
       return fail(err.code, err.message, err.status);
     }
     return toApiErrorResponse(err);
