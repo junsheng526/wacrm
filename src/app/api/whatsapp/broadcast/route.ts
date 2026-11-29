@@ -16,6 +16,11 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit'
 import { getT } from '@/lib/i18n/translate'
+import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from '@/lib/billing/limits'
 
 const t = getT('Api')
 
@@ -76,6 +81,7 @@ export async function POST(request: Request) {
     // Nothing about that is recoverable after the fact, so the check has
     // to happen here.
     const { supabase, accountId, userId } = await requireRole('agent')
+    await assertWithinPlanLimit(accountId, 'broadcasts', 1)
 
     // Per-user broadcast budget. Note: this limits how often a user
     // can *start* a campaign, not how many messages go out inside
@@ -242,6 +248,7 @@ export async function POST(request: Request) {
       results,
     })
   } catch (error) {
+    if (error instanceof PlanLimitError) return planLimitErrorResponse(error)
     // requireRole throws Unauthorized/Forbidden; toErrorResponse maps
     // those to 401/403 and collapses anything else to a generic 500.
     console.error('Error in WhatsApp broadcast POST:', error)

@@ -142,6 +142,25 @@ export async function getAccountUsage(
 }
 
 /**
+ * Lightweight guard that only verifies the subscription is active
+ * (not suspended, canceled, or expired). Use on core write routes
+ * like sending WhatsApp messages.
+ */
+export async function assertSubscriptionActive(
+  accountId: string,
+): Promise<void> {
+  const sub = await getAccountSubscription(accountId);
+  if (!isSubscriptionActive(sub)) {
+    throw new PlanLimitError(
+      sub.status === "suspended"
+        ? "This account is suspended. Contact support or renew in Settings -> Billing."
+        : "Your subscription has expired. Please renew in Settings -> Billing.",
+      "SUBSCRIPTION_INACTIVE",
+    );
+  }
+}
+
+/**
  * Throws `PlanLimitError` (HTTP 402) if the account's subscription is
  * inactive/expired or if adding `increment` units of `resource` would
  * exceed the effective plan quota.

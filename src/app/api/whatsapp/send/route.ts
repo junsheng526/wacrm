@@ -12,6 +12,11 @@ import {
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import {
+  assertSubscriptionActive,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from '@/lib/billing/limits'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -37,6 +42,7 @@ export async function POST(request: Request) {
     // failed to record it (surfacing as "sent to Meta but failed to save
     // to DB"). RLS can't un-send that, so the role check belongs here.
     const { supabase, accountId, userId } = await requireRole('agent')
+    await assertSubscriptionActive(accountId)
 
     // Per-user rate limit. Bucket key is scoped to this route so
     // `/broadcast` has an independent budget.
@@ -187,6 +193,7 @@ export async function POST(request: Request) {
       throw err
     }
   } catch (error) {
+    if (error instanceof PlanLimitError) return planLimitErrorResponse(error)
     // requireRole throws Unauthorized/Forbidden; toErrorResponse maps
     // those to 401/403 and collapses anything else to a generic 500.
     console.error('Error in WhatsApp send POST:', error)

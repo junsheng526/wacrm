@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronRight, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { Check, ChevronRight, CreditCard, Loader2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import type { PlanLimits } from '@/lib/billing/plans';
 
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -30,6 +32,16 @@ interface WhatsAppStatus {
   connected: boolean;
 }
 
+interface PlanOverview {
+  planName: string;
+  planCode: string;
+  status: string;
+  active: boolean;
+  periodEnd: string;
+  limits: PlanLimits;
+  usage: { agents: number; contacts: number; broadcastsThisMonth: number };
+}
+
 export function SettingsOverview({
   onSelect,
 }: {
@@ -51,6 +63,31 @@ export function SettingsOverview({
   // from blanking the rest of the landing.
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus | null>(null);
   const [whatsappLoading, setWhatsappLoading] = useState(true);
+  const [planInfo, setPlanInfo] = useState<PlanOverview | null>(null);
+
+  useEffect(() => {
+    if (!user || !accountId) return;
+    let cancelled = false;
+    fetch('/api/billing/subscription', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.subscription && data?.plan && data?.limits) {
+          setPlanInfo({
+            planName: data.plan.name,
+            planCode: data.subscription.plan_code,
+            status: data.subscription.status,
+            active: Boolean(data.active),
+            periodEnd: data.subscription.current_period_end,
+            limits: data.limits,
+            usage: data.usage,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user, accountId]);
 
   useEffect(() => {
     if (!user || !accountId) return;
@@ -246,6 +283,86 @@ export function SettingsOverview({
           </SettingsChip>
         ) : null}
       </Card>
+
+      {/* Current Plan & What's Included */}
+      {planInfo ? (
+        <Card className="mt-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <CreditCard className="size-4 text-muted-foreground" />
+              <span className="text-sm font-semibold text-foreground">
+                Current Plan
+              </span>
+              <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold uppercase text-primary">
+                {planInfo.planName}
+              </span>
+              <span
+                className={cn(
+                  'rounded-full px-2 py-0.5 text-xs font-medium uppercase',
+                  planInfo.active
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                    : 'bg-destructive/15 text-destructive',
+                )}
+              >
+                {planInfo.status}
+              </span>
+            </div>
+            <Link
+              href="/settings/billing"
+              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+            >
+              Manage Plan &amp; Billing
+              <ChevronRight className="size-3.5" />
+            </Link>
+          </div>
+
+          <div className="mt-4 grid gap-2 text-xs sm:grid-cols-3">
+            <div className="rounded-md bg-muted/50 px-3 py-2">
+              <span className="text-muted-foreground">Team Agents: </span>
+              <span className="font-medium text-foreground">
+                {planInfo.usage.agents} / {planInfo.limits.maxAgents}
+              </span>
+            </div>
+            <div className="rounded-md bg-muted/50 px-3 py-2">
+              <span className="text-muted-foreground">Contacts: </span>
+              <span className="font-medium text-foreground">
+                {planInfo.usage.contacts.toLocaleString()} /{' '}
+                {planInfo.limits.maxContacts.toLocaleString()}
+              </span>
+            </div>
+            <div className="rounded-md bg-muted/50 px-3 py-2">
+              <span className="text-muted-foreground">Broadcasts / mo: </span>
+              <span className="font-medium text-foreground">
+                {planInfo.usage.broadcastsThisMonth.toLocaleString()} /{' '}
+                {planInfo.limits.maxBroadcastsPerMonth.toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+            {[
+              { label: 'Automations & Flows', on: planInfo.limits.automationsEnabled },
+              { label: 'AI Assistant', on: planInfo.limits.aiEnabled },
+              { label: 'Public REST API', on: planInfo.limits.publicApiEnabled },
+            ].map((feat) => (
+              <span
+                key={feat.label}
+                className={cn(
+                  'inline-flex items-center gap-1',
+                  feat.on ? 'text-foreground' : 'text-muted-foreground line-through',
+                )}
+              >
+                {feat.on ? (
+                  <Check className="size-3.5 text-emerald-600" />
+                ) : (
+                  <X className="size-3.5 text-muted-foreground" />
+                )}
+                {feat.label}
+              </span>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       {/* Status tiles */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

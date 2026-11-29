@@ -27,6 +27,11 @@ import {
 import { generateApiKey } from '@/lib/api-keys/keys';
 import { normalizeScopes } from '@/lib/api-keys/scopes';
 import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from '@/lib/billing/limits';
+import {
   checkRateLimit,
   rateLimitResponse,
   RATE_LIMITS,
@@ -74,6 +79,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const ctx = await requireRole('admin');
+    await assertWithinPlanLimit(ctx.accountId, 'public_api');
 
     const limit = checkRateLimit(
       `admin:apiKeyCreate:${ctx.userId}`,
@@ -157,6 +163,7 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitErrorResponse(err);
     return toErrorResponse(err);
   }
 }

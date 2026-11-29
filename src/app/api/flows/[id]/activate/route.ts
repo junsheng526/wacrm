@@ -3,6 +3,11 @@ import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { validateFlowForActivation } from '@/lib/flows/validate'
+import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from '@/lib/billing/limits'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -32,8 +37,10 @@ export async function POST(
   // below bypasses RLS, so enforce the role here (a viewer passes the
   // membership-only ownership check).
   try {
-    await requireRole('agent')
+    const ctx = await requireRole('agent')
+    await assertWithinPlanLimit(ctx.accountId, 'automations')
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitErrorResponse(err)
     return toErrorResponse(err)
   }
 
