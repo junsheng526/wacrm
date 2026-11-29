@@ -53,6 +53,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { createClient } from '@/lib/supabase/client';
+import { INVITE_TOKEN_METADATA_KEY } from '@/lib/auth/invite-signup';
 import {
   RETRYABLE_PEEK_FAIL_REASONS,
   toPeekResult,
@@ -96,6 +97,7 @@ export default function JoinPage() {
   // step. Surface a blocking modal that walks them through it.
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [converting, setConverting] = useState(false);
 
   // Extracted so the "Try again" button on the server_error card
   // can re-run the same logic without remounting the component.
@@ -183,6 +185,17 @@ export default function JoinPage() {
         return;
       }
       toast.success(t('welcome'));
+      // Drop invite_token from metadata so middleware stops gating
+      // this user as invite-pending after redeem deleted the holding
+      // account. Best-effort before the hard navigation.
+      try {
+        // Supabase merges user_metadata; null clears the key.
+        await createClient().auth.updateUser({
+          data: { [INVITE_TOKEN_METADATA_KEY]: null },
+        });
+      } catch (metaErr) {
+        console.warn('[join] could not clear invite_token metadata:', metaErr);
+      }
       // Full reload (not router.push) so AuthProvider re-fetches
       // the profile with the new account_id and account_role.
       window.location.href = '/dashboard';
@@ -192,6 +205,28 @@ export default function JoinPage() {
       setAccepting(false);
     }
   }, [token, t]);
+
+  const handleStartOwnWorkspace = useCallback(async () => {
+    setConverting(true);
+    try {
+      const res = await fetch('/api/account/convert-invite-pending', {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        toast.error(payload.error || t('convertFailed'));
+        setConverting(false);
+        return;
+      }
+      window.location.href = '/dashboard';
+    } catch (err) {
+      console.error('[join] convert error:', err);
+      toast.error(t('convertFailed'));
+      setConverting(false);
+    }
+  }, [t]);
 
   const handleSignOutAndRetry = useCallback(async () => {
     setSigningOut(true);
@@ -245,37 +280,51 @@ export default function JoinPage() {
               terminal for this token, so no retry — just the
               signup/sign-in escape hatches. */}
           {RETRYABLE_PEEK_FAIL_REASONS.has(peek.reason) ? (
-            <>
-              <Button
-                onClick={loadPeekAndAuth}
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                {t('tryAgain')}
-              </Button>
-              <Link href="/signup">
-                <Button
-                  variant="outline"
-                  className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  {t('createNewAccount')}
-                </Button>
-              </Link>
-            </>
+            <Button
+              onClick={loadPeekAndAuth}
+              className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              {t('tryAgain')}
+            </Button>
           ) : (
             <>
-              <Link href="/signup">
-                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
-                  {t('createNewAccount')}
-                </Button>
-              </Link>
-              <Link href="/login">
-                <Button
-                  variant="outline"
-                  className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  {t('signIn')}
-                </Button>
-              </Link>
+              <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-center text-sm text-muted-foreground">
+                {t('askNewInvite')}
+              </p>
+              {/* Explicit opt-in only — never the primary path for an
+                  invite failure. Starting a workspace here means the
+                  user chose a personal trial, not team membership. */}
+              {authedUserId ? (
+                <>
+                  <Button
+                    variant="outline"
+                    disabled={converting}
+                    onClick={handleStartOwnWorkspace}
+                    className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {converting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        {t('startingWorkspace')}
+                      </>
+                    ) : (
+                      t('startOwnWorkspace')
+                    )}
+                  </Button>
+                  <p className="text-center text-xs text-muted-foreground">
+                    {t('startOwnWorkspaceHint')}
+                  </p>
+                </>
+              ) : (
+                <Link href="/login">
+                  <Button
+                    variant="outline"
+                    className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    {t('signIn')}
+                  </Button>
+                </Link>
+              )}
             </>
           )}
         </CardContent>

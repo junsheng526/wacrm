@@ -66,9 +66,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
 }));
 
-const { getCurrentAccount, UnauthorizedError, ForbiddenError } = await import(
-  "./account"
-);
+const {
+  getCurrentAccount,
+  UnauthorizedError,
+  ForbiddenError,
+  InvitePendingError,
+} = await import("./account");
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -83,7 +86,10 @@ describe("getCurrentAccount", () => {
           data: { account_id: "acct-1", account_role: "owner" },
           error: null,
         },
-        accounts: { data: { id: "acct-1", name: "Acme" }, error: null },
+        accounts: {
+          data: { id: "acct-1", name: "Acme", invite_pending: false },
+          error: null,
+        },
       },
     });
     createClient.mockReturnValue(client);
@@ -172,5 +178,25 @@ describe("getCurrentAccount", () => {
     await expect(getCurrentAccount()).rejects.toThrow(
       "Profile is not linked to an account",
     );
+  });
+
+  it("rejects invite-pending holding accounts", async () => {
+    const { client } = makeClient({
+      user: { id: "user-1" },
+      byTable: {
+        profiles: {
+          data: { account_id: "acct-1", account_role: "owner" },
+          error: null,
+        },
+        accounts: {
+          data: { id: "acct-1", name: "Holding", invite_pending: true },
+          error: null,
+        },
+      },
+    });
+    createClient.mockReturnValue(client);
+    const err = await getCurrentAccount().catch((e) => e);
+    expect(err).toBeInstanceOf(InvitePendingError);
+    expect(err.code).toBe("INVITE_PENDING");
   });
 });

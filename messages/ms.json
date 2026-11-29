@@ -2323,11 +2323,11 @@
   "JoinPage": {
     "fail": {
       "notFoundTitle": "Invite not found",
-      "notFoundBody": "This link doesn't match a valid invitation. Double-check the URL or ask the person who invited you to send a new one.",
+      "notFoundBody": "This link doesn't match a valid invitation. Ask the person who invited you to send a new link. Signing up here will not put you on their team.",
       "usedTitle": "Invite already used",
-      "usedBody": "This invitation has already been accepted. If that wasn't you, ask the account admin to send a fresh link.",
+      "usedBody": "This invitation has already been accepted. Ask the account admin for a fresh link if you still need to join.",
       "expiredTitle": "Invite expired",
-      "expiredBody": "This invitation has expired. Ask the account admin to send a new one — they take a few seconds to generate.",
+      "expiredBody": "This invitation has expired. Ask the account admin to send a new one. You are not on their team until you accept a valid invite.",
       "rateLimitedTitle": "Too many attempts",
       "rateLimitedBody": "You've checked this invitation too many times in a short period. Wait a minute, then try again.",
       "serverErrorTitle": "Something went wrong",
@@ -2340,13 +2340,17 @@
     "signOutFailed": "Could not sign out. Try refreshing the page.",
     "verifying": "Verifying invitation…",
     "tryAgain": "Try again",
-    "createNewAccount": "Create a new account instead",
+    "askNewInvite": "Ask your admin for a new invite",
+    "startOwnWorkspace": "Start my own workspace instead",
+    "startingWorkspace": "Starting workspace…",
+    "startOwnWorkspaceHint": "This creates your own trial workspace. It does not join the team that invited you.",
+    "convertFailed": "Could not start your workspace. Try again.",
     "signIn": "Sign in",
     "invitedTo": "You're invited to <account>{name}</account>",
     "joinAs": "You'll join as <badge>{role}</badge>. Link valid until {date}.",
     "accepting": "Accepting…",
     "acceptInvitation": "Accept invitation",
-    "acceptNote": "Accepting moves your login into {name}. Your empty personal account from signup will be cleaned up.",
+    "acceptNote": "Accepting moves your login into {name}. Your empty holding account from signup will be cleaned up.",
     "conflictTitle": "Can't join {name} with this account",
     "conflictBody": "To join <account>{name}</account>, sign out and sign up again with a different email address. The invite link stays valid as long as it hasn't expired.",
     "staySignedIn": "Stay signed in",
@@ -2354,6 +2358,15 @@
     "signOutSwitch": "Sign out & use a different email",
     "createAndJoin": "Create account & join",
     "haveAccount": "I already have an account"
+  },
+  "PendingInvitePage": {
+    "title": "Finish joining your team",
+    "body": "You signed up from an invitation, so this login is not a personal trial yet. Open the invite link from your admin, or start your own workspace only if you meant to leave that invite behind.",
+    "startOwnWorkspace": "Start my own workspace",
+    "startingWorkspace": "Starting workspace…",
+    "startOwnWorkspaceHint": "Creates your own trial workspace. You will not join the invited team.",
+    "convertFailed": "Could not start your workspace. Try again.",
+    "signOut": "Sign out"
   },
   "Notifications": {
     "assignedTitle": "New conversation assigned",
@@ -2600,6 +2613,7 @@
       "internal": "Internal server error",
       "loadContext": "Could not load account context",
       "notLinked": "Profile is not linked to an account",
+      "invitePending": "Finish joining your team or start your own workspace before using the app",
       "requiresRole": "This action requires the ''{min}'' role or higher",
       "roleNames": {
         "owner": "owner",
@@ -2840,7 +2854,8 @@
       "nameTooLong": "Account name must be {max} characters or fewer",
       "updateFailed": "Failed to update account",
       "transferFailed": "Failed to transfer ownership",
-      "newOwnerInvalid": "'newOwnerUserId' must be a valid UUID"
+      "newOwnerInvalid": "'newOwnerUserId' must be a valid UUID",
+      "convertInviteFailed": "Could not start your own workspace. Try again or ask for a new invite."
     },
     "invitations": {
       "redeemFailed": "Failed to redeem invitation",

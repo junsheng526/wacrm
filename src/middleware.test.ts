@@ -10,12 +10,16 @@ import { NextRequest } from "next/server";
 //                      i.e. the freshly *rotated* auth token. The whole point
 //                      of the test is that these must survive onto whatever
 //                      response the middleware returns — including redirects.
-let mockUser: { id: string } | null = null;
+let mockUser: {
+  id: string;
+  user_metadata?: Record<string, unknown>;
+} | null = null;
 let refreshedCookies: Array<{
   name: string;
   value: string;
   options: Record<string, unknown>;
 }> = [];
+let mockInvitePending = false;
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
@@ -37,6 +41,16 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+vi.mock("@/lib/auth/invite-pending", () => ({
+  isCurrentAccountInvitePending: async () => mockInvitePending,
+  joinPathForUser: (user: { user_metadata?: Record<string, unknown> }) => {
+    const token = user.user_metadata?.invite_token;
+    return typeof token === "string" && token.trim()
+      ? `/join/${encodeURIComponent(token.trim())}`
+      : null;
+  },
+}));
+
 // Imported after the mock is registered.
 const { middleware } = await import("./middleware");
 
@@ -45,6 +59,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   mockUser = null;
   refreshedCookies = [];
+  mockInvitePending = false;
 });
 
 afterEach(() => vi.clearAllMocks());
@@ -111,6 +126,50 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
     // No redirect — the normal NextResponse.next() already carries cookies.
     expect(res.headers.get("location")).toBeNull();
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it("redirects invite-pending owners from /dashboard to /join/<token>", async () => {
+    mockUser = {
+      id: "user-1",
+      user_metadata: { invite_token: "tok123" },
+    };
+    mockInvitePending = true;
+    refreshedCookies = [ROTATED];
+
+    const res = await middleware(
+      new NextRequest("https://app.test/dashboard"),
+    );
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/join/tok123");
+    expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it("redirects invite-pending owners without metadata to /pending-invite", async () => {
+    mockUser = { id: "user-1", user_metadata: {} };
+    mockInvitePending = true;
+    refreshedCookies = [ROTATED];
+
+    const res = await middleware(
+      new NextRequest("https://app.test/inbox"),
+    );
+
+    expect(res.headers.get("location")).toContain("/pending-invite");
+  });
+
+  it("sends invite-pending users off /login to their join path", async () => {
+    mockUser = {
+      id: "user-1",
+      user_metadata: { invite_token: "abc" },
+    };
+    mockInvitePending = true;
+    refreshedCookies = [ROTATED];
+
+    const res = await middleware(
+      new NextRequest("https://app.test/login"),
+    );
+
+    expect(res.headers.get("location")).toContain("/join/abc");
   });
 });
 

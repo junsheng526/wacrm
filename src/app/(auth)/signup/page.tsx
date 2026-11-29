@@ -16,6 +16,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { MessageSquare, CheckCircle, UsersRound } from "lucide-react";
+import {
+  INVITE_TOKEN_METADATA_KEY,
+  postSignupDestination,
+} from "@/lib/auth/invite-signup";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
@@ -77,13 +81,20 @@ function SignupPageInner() {
       : "/dashboard";
     const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
 
-    const { error } = await supabase.auth.signUp({
+    // Persist the invite token in user_metadata so middleware can
+    // re-route invite-pending owners to /join after login, and so
+    // handle_new_user can mark the personal account invite_pending
+    // (no silent trial). Cleared after redeem or convert-to-self-serve.
+    const metadata: Record<string, string> = { full_name: fullName };
+    if (inviteToken) {
+      metadata[INVITE_TOKEN_METADATA_KEY] = inviteToken;
+    }
+
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: {
-          full_name: fullName,
-        },
+        data: metadata,
         emailRedirectTo,
       },
     });
@@ -91,6 +102,20 @@ function SignupPageInner() {
     if (error) {
       setError(error.message);
       setLoading(false);
+      return;
+    }
+
+    const destination = postSignupDestination({
+      inviteToken,
+      hasSession: Boolean(data.session),
+    });
+
+    if (destination === "join" && inviteToken) {
+      window.location.href = `/join/${encodeURIComponent(inviteToken)}`;
+      return;
+    }
+    if (destination === "dashboard") {
+      window.location.href = "/dashboard";
       return;
     }
 

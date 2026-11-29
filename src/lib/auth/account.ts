@@ -58,6 +58,20 @@ export class ForbiddenError extends Error {
 }
 
 /**
+ * Signed-in owner of an invite-pending holding account. Dashboard
+ * APIs must refuse until they redeem the invite or explicitly
+ * convert to a self-serve trial via `/api/account/convert-invite-pending`.
+ */
+export class InvitePendingError extends Error {
+  readonly status = 403 as const;
+  readonly code = "INVITE_PENDING" as const;
+  constructor(message = t("invitePending")) {
+    super(message);
+    this.name = "InvitePendingError";
+  }
+}
+
+/**
  * Convert one of the typed errors above (or anything else) into a
  * `NextResponse`. Routes can do:
  *
@@ -72,6 +86,12 @@ export class ForbiddenError extends Error {
 export function toErrorResponse(err: unknown): NextResponse {
   if (err instanceof UnauthorizedError || err instanceof ForbiddenError) {
     return NextResponse.json({ error: err.message }, { status: err.status });
+  }
+  if (err instanceof InvitePendingError) {
+    return NextResponse.json(
+      { error: err.message, code: err.code },
+      { status: err.status },
+    );
   }
   console.error("[toErrorResponse] uncategorized error:", err);
   return NextResponse.json({ error: t("internal") }, { status: 500 });
@@ -152,7 +172,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
   // RLS, so it stays robust against cache staleness and older schemas.
   const { data: account, error: accountErr } = await supabase
     .from("accounts")
-    .select("id, name")
+    .select("id, name, invite_pending")
     .eq("id", data.account_id)
     .maybeSingle();
 
@@ -164,6 +184,13 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     // account_id points at no readable account row — orphaned profile
     // or an RLS gap. Same "can't scope this user" outcome as above.
     throw new ForbiddenError(t("notLinked"));
+  }
+
+  // Invite-path holding accounts are not usable as a personal CRM
+  // until redeem or explicit convert — refuse so APIs cannot treat
+  // them as silent trial owners.
+  if (account.invite_pending === true) {
+    throw new InvitePendingError();
   }
 
   return {
