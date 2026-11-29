@@ -40,7 +40,13 @@ export function SubscriptionGate({ children }: { children: React.ReactNode }) {
     };
   }, [pathname]);
 
-  if (!sub) return <>{children}</>;
+  if (!sub) {
+    return (
+      <div className="flex h-[60vh] items-center justify-center">
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
 
   const isBillingPage = pathname?.startsWith("/settings/billing");
 

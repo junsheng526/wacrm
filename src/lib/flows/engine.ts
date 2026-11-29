@@ -43,6 +43,7 @@ import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
 import { checkRunTimeout, markRunTimedOut, type RunTimeoutCheck } from "./timeout";
+import { assertWithinPlanLimit, PlanLimitError } from "@/lib/billing/limits";
 import {
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
@@ -991,6 +992,14 @@ export async function dispatchInboundToFlows(
   const db = supabaseAdmin();
   let ownedRunId: string | null = null;
   try {
+    // Enforce active subscription + automations/flows feature in plan.
+    try {
+      await assertWithinPlanLimit(input.accountId, "automations");
+    } catch (err) {
+      if (err instanceof PlanLimitError) return { consumed: false };
+      throw err;
+    }
+
     const activeRun = await loadActiveRunForContact(
       db,
       input.accountId,

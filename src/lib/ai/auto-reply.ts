@@ -13,6 +13,7 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import { assertWithinPlanLimit, PlanLimitError } from '@/lib/billing/limits'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -59,6 +60,14 @@ export async function dispatchInboundToAiReply(
   } = args
 
   try {
+    // Enforce active subscription + AI feature in plan even if AI was bound previously.
+    try {
+      await assertWithinPlanLimit(accountId, 'ai')
+    } catch (err) {
+      if (err instanceof PlanLimitError) return
+      throw err
+    }
+
     const db = supabaseAdmin()
 
     const config = await loadAiConfig(db, accountId)

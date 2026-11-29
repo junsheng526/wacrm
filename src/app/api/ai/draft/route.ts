@@ -10,6 +10,11 @@ import { latestUserMessage } from '@/lib/ai/query'
 import { logAiUsage } from '@/lib/ai/usage'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { AiError } from '@/lib/ai/types'
+import {
+  assertWithinPlanLimit,
+  PlanLimitError,
+  planLimitErrorResponse,
+} from '@/lib/billing/limits'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('Api')
@@ -26,6 +31,7 @@ const t = getT('Api')
 export async function POST(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('agent')
+    await assertWithinPlanLimit(accountId, 'ai')
 
     const userLimit = checkRateLimit(`ai-draft:${userId}`, RATE_LIMITS.aiDraft)
     if (!userLimit.success) return rateLimitResponse(userLimit)
@@ -131,6 +137,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ draft: text })
   } catch (err) {
+    if (err instanceof PlanLimitError) return planLimitErrorResponse(err)
     if (err instanceof AiError) {
       return NextResponse.json(
         { error: err.message, code: err.code },

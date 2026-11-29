@@ -26,6 +26,7 @@ import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { getT } from '@/lib/i18n/translate'
 import { isWithinTimeWindow } from './time-of-day'
+import { assertWithinPlanLimit, PlanLimitError } from '@/lib/billing/limits'
 
 /** Step errors land in automation_logs and are shown on the logs page. */
 const tErr = getT('LibErrors.engine')
@@ -71,6 +72,14 @@ export interface DispatchInput {
  */
 export async function runAutomationsForTrigger(input: DispatchInput): Promise<void> {
   try {
+    // Enforce active subscription + automations feature in plan even if bound previously.
+    try {
+      await assertWithinPlanLimit(input.accountId, 'automations')
+    } catch (err) {
+      if (err instanceof PlanLimitError) return
+      throw err
+    }
+
     const db = supabaseAdmin()
 
     // Tenant isolation. `contactId` can be caller-supplied (the manual
