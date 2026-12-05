@@ -618,7 +618,7 @@ function ConditionForm({
   t: ReturnType<typeof useTranslations>;
 }) {
   const tags = useUserTags();
-  const selectedTag = tags.find((tag) => tag.id === cfg.tag_id);
+  const selectedTag = tags.find((tag) => tag.id === cfg.subject_key);
 
   const tContact = useTranslations("Contacts.detailView");
 
