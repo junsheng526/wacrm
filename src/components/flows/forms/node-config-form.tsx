@@ -618,6 +618,7 @@ function ConditionForm({
   t: ReturnType<typeof useTranslations>;
 }) {
   const tags = useUserTags();
+  const selectedTag = tags.find((tag) => tag.id === cfg.tag_id);
 
   const tContact = useTranslations("Contacts.detailView");
 
@@ -660,7 +661,9 @@ function ConditionForm({
               onValueChange={(v) => onUpdateConfig({ subject_key: v })}
             >
               <SelectTrigger className="bg-muted">
-                <SelectValue placeholder={t("pickTag")} />
+                <SelectValue placeholder={t("pickTag")}>
+                  {selectedTag?.name}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {tags.map((t) => (
@@ -779,6 +782,7 @@ function SetTagForm({
   t: ReturnType<typeof useTranslations>;
 }) {
   const tags = useUserTags();
+  const selectedTag = tags.find((tag) => tag.id === cfg.tag_id);
 
   return (
     <>
@@ -808,7 +812,9 @@ function SetTagForm({
               onValueChange={(v) => onUpdateConfig({ tag_id: v })}
             >
               <SelectTrigger className="bg-muted">
-                <SelectValue placeholder={t("pickTag")} />
+                <SelectValue placeholder={t("pickTag")}>
+                  {selectedTag?.name}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {tags.map((t) => (
@@ -844,20 +850,36 @@ function SetTagForm({
  * Falls back to raw UUID input if the endpoint is absent on older
  * deployments — the form remains authorable in that case.
  */
-function useUserTags(): UserTag[] {
-  const [tags, setTags] = useState<UserTag[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/tags").catch(() => null);
-        if (!res || !res.ok) return;
+let cachedUserTags: UserTag[] | null = null;
+let userTagsPromise: Promise<UserTag[]> | null = null;
+
+function loadUserTags(): Promise<UserTag[]> {
+  if (cachedUserTags) return Promise.resolve(cachedUserTags);
+  if (!userTagsPromise) {
+    userTagsPromise = fetch("/api/tags")
+      .then(async (res) => {
+        if (!res.ok) return [];
         const json = (await res.json()) as { tags?: UserTag[] };
-        if (!cancelled) setTags(json.tags ?? []);
-      } catch {
-        // Tags endpoint absent — caller falls back to raw input.
-      }
-    })();
+        const list = json.tags ?? [];
+        cachedUserTags = list;
+        return list;
+      })
+      .catch(() => [])
+      .finally(() => {
+        userTagsPromise = null;
+      });
+  }
+  return userTagsPromise;
+}
+
+function useUserTags(): UserTag[] {
+  const [tags, setTags] = useState<UserTag[]>(() => cachedUserTags ?? []);
+  useEffect(() => {
+    if (cachedUserTags) return;
+    let cancelled = false;
+    loadUserTags().then((list) => {
+      if (!cancelled) setTags(list);
+    });
     return () => {
       cancelled = true;
     };
