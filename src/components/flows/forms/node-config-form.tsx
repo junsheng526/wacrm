@@ -849,22 +849,24 @@ function SetTagForm({
  * Shared loader for both `condition` (subject=tag) and `set_tag`.
  * Falls back to raw UUID input if the endpoint is absent on older
  * deployments — the form remains authorable in that case.
+ *
+ * The last list is only a placeholder while a refetch is in flight.
+ * Tags are created on another page, so a session-long cache hid them.
  */
 let cachedUserTags: UserTag[] | null = null;
 let userTagsPromise: Promise<UserTag[]> | null = null;
 
 function loadUserTags(): Promise<UserTag[]> {
-  if (cachedUserTags) return Promise.resolve(cachedUserTags);
   if (!userTagsPromise) {
-    userTagsPromise = fetch("/api/tags")
+    userTagsPromise = fetch("/api/tags", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) return [];
+        if (!res.ok) return cachedUserTags ?? [];
         const json = (await res.json()) as { tags?: UserTag[] };
         const list = json.tags ?? [];
         cachedUserTags = list;
         return list;
       })
-      .catch(() => [])
+      .catch(() => cachedUserTags ?? [])
       .finally(() => {
         userTagsPromise = null;
       });
@@ -875,7 +877,6 @@ function loadUserTags(): Promise<UserTag[]> {
 function useUserTags(): UserTag[] {
   const [tags, setTags] = useState<UserTag[]>(() => cachedUserTags ?? []);
   useEffect(() => {
-    if (cachedUserTags) return;
     let cancelled = false;
     loadUserTags().then((list) => {
       if (!cancelled) setTags(list);
