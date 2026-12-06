@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">wacrm</string>
+    <string name="notification_channel_id">wacrm_leads</string>
+    <string name="notification_channel_name">WhatsApp Leads &amp; Messages</string>
+    <string name="notification_channel_description">Real-time notifications for incoming WhatsApp customer messages</string>
+</resources>

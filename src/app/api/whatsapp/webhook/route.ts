@@ -23,6 +23,7 @@ import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+import { sendInboundPushNotifications } from '@/lib/notifications/fcm'
 import {
   applyBroadcastRecipientStatus,
   flagBroadcastReply,
@@ -957,6 +958,19 @@ async function processMessage(
     whatsapp_message_id: message.id,
     content_type: contentType,
     text: contentText,
+  })
+
+  await sendInboundPushNotifications({
+    accountId,
+    conversationId: conversation.id,
+    contactName:
+      contactRecord.name ||
+      contactRecord.wa_username ||
+      contactRecord.phone ||
+      'Customer',
+    messagePreview: contentText || `[${message.type}]`,
+    assignedAgentId:
+      (conversation.assigned_agent_id as string | null | undefined) ?? null,
   })
 }
 

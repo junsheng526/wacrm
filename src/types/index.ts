@@ -712,3 +712,19 @@ export interface QuickReply {
   created_at: string;
   updated_at: string;
 }
+
+// ============================================================
+// Mobile Push Device Tokens (migration 064)
+// ============================================================
+
+export type DevicePlatform = 'android' | 'ios' | 'web';
+
+export interface DeviceToken {
+  id: string;
+  user_id: string;
+  account_id: string;
+  token: string;
+  platform: DevicePlatform;
+  created_at: string;
+  updated_at: string;
+}
