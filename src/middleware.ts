@@ -5,14 +5,27 @@ import {
   isCurrentAccountInvitePending,
   joinPathForUser,
 } from '@/lib/auth/invite-pending'
+import { extractSupabaseBearerToken } from '@/lib/supabase/bearer'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
+  const bearerToken = extractSupabaseBearerToken(
+    request.headers.get('authorization'),
+  )
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      ...(bearerToken
+        ? {
+            global: {
+              headers: {
+                Authorization: `Bearer ${bearerToken}`,
+              },
+            },
+          }
+        : {}),
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -28,7 +41,9 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = bearerToken
+    ? await supabase.auth.getUser(bearerToken)
+    : await supabase.auth.getUser()
 
   // getUser() transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto

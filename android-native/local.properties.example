@@ -1,0 +1,10 @@
+# Copy this file to local.properties (which is gitignored) and fill in your environment values.
+# Android SDK path (optional if ANDROID_HOME is set in your environment)
+# sdk.dir=C\:\\Users\\User\\AppData\\Local\\Android\\Sdk
+
+# Supabase project URL and public anon key
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_ANON_KEY=your-supabase-anon-key
+
+# Deployed Next.js wacrm backend base URL (no trailing slash)
+API_BASE_URL=https://your-wacrm-domain.com

@@ -819,3 +819,19 @@ export interface AvailableSlot {
   /** Local HH:mm label in the workspace timezone (e.g. "10:00"). */
   label: string;
 }
+
+// ============================================================
+// Mobile Push Device Tokens (migration 064)
+// ============================================================
+
+export type DevicePlatform = 'android' | 'ios' | 'web';
+
+export interface DeviceToken {
+  id: string;
+  user_id: string;
+  account_id: string;
+  token: string;
+  platform: DevicePlatform;
+  created_at: string;
+  updated_at: string;
+}
