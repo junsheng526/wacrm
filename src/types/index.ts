@@ -219,7 +219,7 @@ export interface Notification {
   created_at: string;
 }
 
-export type SenderType = 'customer' | 'agent' | 'bot';
+export type SenderType = 'customer' | 'agent' | 'bot' | 'system';
 export type ContentType =
   | 'text'
   | 'image'
@@ -488,7 +488,9 @@ export type AutomationTriggerType =
   | 'time_based'
   /** Customer tapped a reply button / list row whose id matches; lets
    *  multi-step menus be chained across automations. */
-  | 'interactive_reply';
+  | 'interactive_reply'
+  /** Fired by the cron job when a confirmed booking enters its reminder window. */
+  | 'booking.reminder';
 
 export type AutomationStepType =
   | 'send_message'
@@ -711,6 +713,111 @@ export interface QuickReply {
   interactive_payload?: InteractiveMessagePayload | null;
   created_at: string;
   updated_at: string;
+}
+
+// ============================================================
+// Bookings & Google Calendar Sync (migration 063)
+// ============================================================
+
+export type GoogleCalendarConnectionStatus = 'active' | 'revoked' | 'error';
+
+export interface GoogleCalendarConfigSummary {
+  configured: boolean;
+  secret_corrupted: boolean;
+  has_client_secret: boolean;
+  client_id?: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface GoogleCalendarConnectionSummary {
+  account_id: string;
+  google_email: string;
+  calendar_id: string;
+  auto_create_meet: boolean;
+  send_guest_invites: boolean;
+  status: GoogleCalendarConnectionStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GoogleCalendarListItem {
+  id: string;
+  summary: string;
+  primary: boolean;
+  accessRole: string;
+}
+
+export type DayOfWeekKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export interface WorkingHoursDay {
+  enabled: boolean;
+  /** 24-hour HH:mm format in workspace timezone, e.g. "09:00". */
+  start: string;
+  /** 24-hour HH:mm format in workspace timezone, e.g. "17:00". */
+  end: string;
+}
+
+export type WorkingHoursSchedule = Record<DayOfWeekKey, WorkingHoursDay>;
+
+export interface BookingSettings {
+  account_id: string;
+  enabled: boolean;
+  timezone: string;
+  slot_duration_minutes: number;
+  buffer_minutes: number;
+  max_bookings_per_slot: number;
+  advance_notice_minutes: number;
+  max_days_in_advance: number;
+  working_hours: WorkingHoursSchedule;
+  default_location_or_link: string | null;
+  reminder_enabled: boolean;
+  reminder_minutes_before: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type BookingStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show';
+
+export type BookingSource = 'staff' | 'ai' | 'api';
+
+export interface Booking {
+  id: string;
+  account_id: string;
+  contact_id: string;
+  conversation_id: string | null;
+  assigned_user_id: string | null;
+  title: string;
+  customer_name: string;
+  customer_phone: string | null;
+  customer_email: string | null;
+  start_time: string;
+  end_time: string;
+  timezone: string;
+  status: BookingStatus;
+  booked_by: BookingSource;
+  google_event_id: string | null;
+  meet_link: string | null;
+  location_or_link: string | null;
+  notes: string | null;
+  reminder_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+  contact?: Pick<Contact, 'id' | 'name' | 'phone' | 'email' | 'avatar_url'>;
+}
+
+export interface AvailableSlot {
+  /** ISO-8601 UTC start timestamp. */
+  start: string;
+  /** ISO-8601 UTC end timestamp. */
+  end: string;
+  /** Local HH:mm label in the workspace timezone (e.g. "10:00"). */
+  label: string;
 }
 
 // ============================================================
