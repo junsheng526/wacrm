@@ -386,6 +386,19 @@ export function MessageBubble({
   const time = format(new Date(message.created_at), "HH:mm");
   const failure = isAgent ? failureReason(message) : null;
 
+  if (message.sender_type === "system") {
+    return (
+      <div className="my-1.5 flex justify-center">
+        <div className="inline-flex max-w-[85%] items-center gap-2 rounded-full border border-border/70 bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
+          <span className="break-words">
+            <LinkifyText text={message.content_text ?? ""} isAgent={false} />
+          </span>
+          <span className="shrink-0 text-[10px] opacity-70">{time}</span>
+        </div>
+      </div>
+    );
+  }
+
   // Row alignment + width cap are owned by <MessageActions> so its hover
   // group matches the bubble's content area, not the full row.
   return (
