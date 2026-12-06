@@ -14,6 +14,16 @@ import {
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { assertWithinPlanLimit, PlanLimitError } from '@/lib/billing/limits'
+import {
+  BOOKING_AI_TOOLS,
+  buildBookingSystemPromptSection,
+  createBookingToolExecutor,
+} from '@/lib/bookings/ai-tools'
+import { normalizeWorkingHours } from '@/lib/bookings/defaults'
+import type {
+  BookingSettings,
+  GoogleCalendarConnectionSummary,
+} from '@/types'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -131,24 +141,42 @@ export async function dispatchInboundToAiReply(
       await showTypingIndicator(db, accountId, inboundMessageId)
     }
 
-    // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages),
-    )
+    // Ground the reply in the account's knowledge base and load booking
+    // config (both best-effort and in parallel).
+    const [knowledge, bookingContext] = await Promise.all([
+      retrieveKnowledge(db, accountId, config, latestUserMessage(messages)),
+      loadBookingContextForAi(db, accountId),
+    ])
+
+    const bookingEnabled = Boolean(bookingContext?.settings.enabled)
+    const bookingPrompt = bookingEnabled && bookingContext
+      ? buildBookingSystemPromptSection({
+          settings: bookingContext.settings,
+          googleConnection: bookingContext.googleConnection,
+        })
+      : null
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      bookingPrompt,
     })
 
     const { text, handoff, usage } = await generateReply({
       config,
       systemPrompt,
       messages,
+      ...(bookingEnabled
+        ? {
+            tools: BOOKING_AI_TOOLS,
+            executeTool: createBookingToolExecutor({
+              accountId,
+              contactId,
+              conversationId,
+            }),
+          }
+        : {}),
     })
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
@@ -273,5 +301,70 @@ async function showTypingIndicator(
     })
   } catch (err) {
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
+  }
+}
+
+/**
+ * Load booking settings + Google Calendar summary for the AI auto-reply
+ * agent. Returns null when booking_settings is absent, disabled, or
+ * unreadable (best-effort — never blocks a normal AI reply).
+ */
+async function loadBookingContextForAi(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+): Promise<{
+  settings: BookingSettings
+  googleConnection: GoogleCalendarConnectionSummary | null
+} | null> {
+  try {
+    const { data: settingsRow } = await db
+      .from('booking_settings')
+      .select('*')
+      .eq('account_id', accountId)
+      .maybeSingle()
+
+    if (!settingsRow || settingsRow.enabled !== true) {
+      return null
+    }
+
+    const { data: gcalRow } = await db
+      .from('google_calendar_connections')
+      .select(
+        'account_id, google_email, calendar_id, auto_create_meet, send_guest_invites, status, created_at, updated_at',
+      )
+      .eq('account_id', accountId)
+      .maybeSingle()
+
+    const settings: BookingSettings = {
+      account_id: accountId,
+      enabled: true,
+      timezone:
+        typeof settingsRow.timezone === 'string' && settingsRow.timezone
+          ? settingsRow.timezone
+          : 'Asia/Kuala_Lumpur',
+      slot_duration_minutes: Number(settingsRow.slot_duration_minutes) || 30,
+      buffer_minutes: Number(settingsRow.buffer_minutes) || 0,
+      max_bookings_per_slot: Number(settingsRow.max_bookings_per_slot) || 1,
+      advance_notice_minutes: Number(settingsRow.advance_notice_minutes) || 0,
+      max_days_in_advance: Number(settingsRow.max_days_in_advance) || 30,
+      working_hours: normalizeWorkingHours(settingsRow.working_hours),
+      default_location_or_link:
+        typeof settingsRow.default_location_or_link === 'string'
+          ? settingsRow.default_location_or_link
+          : null,
+      reminder_enabled: Boolean(settingsRow.reminder_enabled),
+      reminder_minutes_before:
+        Number(settingsRow.reminder_minutes_before) || 60,
+    }
+
+    const googleConnection =
+      gcalRow && typeof gcalRow.google_email === 'string'
+        ? (gcalRow as GoogleCalendarConnectionSummary)
+        : null
+
+    return { settings, googleConnection }
+  } catch (err) {
+    console.warn('[ai auto-reply] failed to load booking context:', err)
+    return null
   }
 }

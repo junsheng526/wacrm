@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { canSendMessages } from "@/lib/auth/roles";
 import { cn } from "@/lib/utils";
-import type { Contact, Deal, ContactNote, Tag } from "@/types";
+import type { Booking, Contact, Deal, ContactNote, Tag } from "@/types";
 import {
   Phone,
   Mail,
@@ -17,7 +17,11 @@ import {
   StickyNote,
   Plus,
   X,
+  Calendar,
+  Video,
+  ExternalLink,
 } from "lucide-react";
+import { BookingModal } from "@/components/bookings/booking-modal";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,9 +42,13 @@ import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  conversationId?: string | null;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({
+  contact,
+  conversationId = null,
+}: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const dateLocale = getDateLocale(useLocale());
   const tThread = useTranslations("Inbox.messageThread");
@@ -49,6 +57,8 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   const canManageContactTags = accountRole ? canSendMessages(accountRole) : false;
   const [copied, setCopied] = useState(false);
   const [deals, setDeals] = useState<Deal[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [notes, setNotes] = useState<ContactNote[]>([]);
   const [tags, setTags] = useState<(Tag & { contact_tag_id: string })[]>([]);
   const [allTags, setAllTags] = useState<Tag[]>([]);
@@ -61,28 +71,38 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
     const supabase = createClient();
 
-    // Fetch deals, notes, and tags in parallel
-    const [dealsRes, notesRes, tagsRes, allTagsRes] = await Promise.all([
-      supabase
-        .from("deals")
-        .select("*, stage:pipeline_stages(*)")
-        .eq("contact_id", contact.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("contact_notes")
-        .select("*")
-        .eq("contact_id", contact.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("contact_tags")
-        .select("id, tag_id, tags(*)")
-        .eq("contact_id", contact.id),
-      supabase.from("tags").select("*").order("name"),
-    ]);
+    // Fetch deals, notes, tags, and upcoming bookings in parallel
+    const [dealsRes, notesRes, tagsRes, allTagsRes, bookingsRes] =
+      await Promise.all([
+        supabase
+          .from("deals")
+          .select("*, stage:pipeline_stages(*)")
+          .eq("contact_id", contact.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("contact_notes")
+          .select("*")
+          .eq("contact_id", contact.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("contact_tags")
+          .select("id, tag_id, tags(*)")
+          .eq("contact_id", contact.id),
+        supabase.from("tags").select("*").order("name"),
+        supabase
+          .from("bookings")
+          .select("*")
+          .eq("contact_id", contact.id)
+          .in("status", ["pending", "confirmed"])
+          .gte("end_time", new Date().toISOString())
+          .order("start_time", { ascending: true })
+          .limit(5),
+      ]);
 
     if (dealsRes.data) setDeals(dealsRes.data);
     if (notesRes.data) setNotes(notesRes.data);
     if (allTagsRes.data) setAllTags(allTagsRes.data as Tag[]);
+    if (bookingsRes.data) setBookings(bookingsRes.data as Booking[]);
     if (tagsRes.data) {
       const mapped = tagsRes.data
         .filter((ct: Record<string, unknown>) => ct.tags)
@@ -311,6 +331,83 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
           {/* Divider */}
           <div className="my-4 border-t border-border" />
 
+          {/* Bookings */}
+          <div>
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <Calendar className="h-3 w-3" />
+                {tSidebar("bookings")}
+              </div>
+              {canManageContactTags && (
+                <button
+                  type="button"
+                  onClick={() => setBookingModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+                >
+                  <Plus className="h-3 w-3" />
+                  {tSidebar("bookAppointment")}
+                </button>
+              )}
+            </div>
+            <div className="mt-2 space-y-2">
+              {bookings.length === 0 ? (
+                <p className="px-1 text-xs text-muted-foreground">
+                  {tSidebar("noUpcomingAppointments")}
+                </p>
+              ) : (
+                bookings.map((booking) => (
+                  <div
+                    key={booking.id}
+                    className="space-y-1.5 rounded-lg bg-muted px-3 py-2"
+                  >
+                    <p className="truncate text-xs font-medium text-foreground">
+                      {booking.title}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {format(new Date(booking.start_time), "PP p", {
+                        locale: dateLocale,
+                      })}
+                    </p>
+                    {booking.meet_link && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                booking.meet_link!,
+                              );
+                              toast.success(tSidebar("meetCopied"));
+                            } catch {
+                              toast.error(tSidebar("meetCopyFailed"));
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-0.5 text-[10px] font-medium text-foreground hover:bg-accent"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                          {tSidebar("copyMeet")}
+                        </button>
+                        <a
+                          href={booking.meet_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/20"
+                        >
+                          <Video className="h-2.5 w-2.5" />
+                          {tSidebar("joinMeet")}
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Divider */}
+          <div className="my-4 border-t border-border" />
+
           {/* Active Deals */}
           <div>
             <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -399,6 +496,15 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
           </div>
         </div>
       </ScrollArea>
+      <BookingModal
+        open={bookingModalOpen}
+        onOpenChange={setBookingModalOpen}
+        initialContact={contact}
+        conversationId={conversationId}
+        onSaved={() => {
+          void fetchContactData();
+        }}
+      />
     </div>
   );
 }

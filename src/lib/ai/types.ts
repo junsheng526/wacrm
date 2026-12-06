@@ -39,6 +39,19 @@ export interface ChatMessage {
   content: string
 }
 
+/** Provider-agnostic tool definition (mapped to OpenAI & Anthropic schemas). */
+export interface AiToolDefinition {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+/** Executes a model-requested tool call and returns JSON-serializable output. */
+export type AiToolExecutor = (
+  name: string,
+  input: Record<string, unknown>,
+) => Promise<Record<string, unknown>>
+
 /**
  * Token counts for one provider call, normalized across OpenAI
  * (`prompt`/`completion`) and Anthropic (`input`/`output`). Null when

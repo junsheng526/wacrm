@@ -1,6 +1,8 @@
 import {
   AiError,
   type AiConfig,
+  type AiToolDefinition,
+  type AiToolExecutor,
   type AiUsage,
   type ChatMessage,
   type GenerateResult,
@@ -16,6 +18,10 @@ export interface GenerateArgs {
   systemPrompt: string
   /** Recent conversation turns, oldest first. */
   messages: ChatMessage[]
+  /** Optional tool definitions for function/tool calling. */
+  tools?: AiToolDefinition[]
+  /** Tool execution handler paired with `tools`. */
+  executeTool?: AiToolExecutor
 }
 
 /**
@@ -24,7 +30,7 @@ export interface GenerateArgs {
  * of the raw text. Throws `AiError` on any provider/network failure.
  */
 export async function generateReply(args: GenerateArgs): Promise<GenerateResult> {
-  const { config, systemPrompt, messages } = args
+  const { config, systemPrompt, messages, tools, executeTool } = args
   const timeoutMs = aiRequestTimeoutMs()
   const providerArgs = {
     apiKey: config.apiKey,
@@ -33,6 +39,8 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     messages,
     timeoutMs,
     baseUrl: config.baseUrl,
+    tools,
+    executeTool,
   }
 
   let result: { text: string; usage: AiUsage | null }

@@ -1,4 +1,10 @@
-import { AiError, type AiUsage, type ChatMessage } from '../types'
+import {
+  AiError,
+  type AiToolDefinition,
+  type AiToolExecutor,
+  type AiUsage,
+  type ChatMessage,
+} from '../types'
 import { getT } from '@/lib/i18n/translate'
 
 const t = getT('LibErrors')
@@ -6,6 +12,8 @@ const t = getT('LibErrors')
 // ============================================================
 // Bits shared by the OpenAI + Anthropic adapters.
 // ============================================================
+
+export const MAX_TOOL_ITERATIONS = 5
 
 export interface ProviderArgs {
   apiKey: string
@@ -15,6 +23,21 @@ export interface ProviderArgs {
   timeoutMs: number
   /** Custom OpenAI-compatible base URL; omitted for native providers. */
   baseUrl?: string | null
+  /** Optional tool definitions exposed to the model (e.g. booking tools). */
+  tools?: AiToolDefinition[]
+  /** Executor invoked when the model emits one or more tool calls. */
+  executeTool?: AiToolExecutor
+}
+
+/** Sum token usage across multiple provider round-trips in a tool loop. */
+export function addUsage(a: AiUsage | null, b: AiUsage | null): AiUsage | null {
+  if (!a) return b
+  if (!b) return a
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+  }
 }
 
 /**

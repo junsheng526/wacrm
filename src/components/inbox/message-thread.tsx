@@ -1249,6 +1249,9 @@ export function MessageThread({
                       const next = current?.emoji === emoji ? "" : emoji;
                       void postReaction(msg.id, next);
                     };
+                    if (msg.sender_type === "system") {
+                      return <MessageBubble key={msg.id} message={msg} />;
+                    }
                     return (
                       <MessageActions
                         key={msg.id}

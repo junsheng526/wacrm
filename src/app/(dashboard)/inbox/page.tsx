@@ -269,8 +269,9 @@ function InboxPageInner() {
                     last_message_text: newMsg.content_text ?? "",
                     last_message_at: newMsg.created_at,
                     unread_count:
-                      activeConversation?.id === newMsg.conversation_id
-                        ? 0
+                      activeConversation?.id === newMsg.conversation_id ||
+                      newMsg.sender_type === "system"
+                        ? c.unread_count
                         : c.unread_count + 1,
                   }
                 : c,
@@ -660,7 +661,10 @@ function InboxPageInner() {
             toggle — which is itself desktop-only — never affects it. */}
         {contactPanelOpen && panelFits && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar
+              contact={activeContact}
+              conversationId={activeConversation?.id ?? null}
+            />
           </div>
         )}
       </div>

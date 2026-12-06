@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, ChevronRight, CreditCard, Loader2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { PlanLimits } from '@/lib/billing/plans';
+import type { GoogleCalendarConnectionStatus } from '@/types';
 
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -30,6 +31,12 @@ interface OverviewCounts {
 interface WhatsAppStatus {
   configured: boolean;
   connected: boolean;
+}
+
+interface GoogleCalendarStatus {
+  configured: boolean;
+  secretCorrupted: boolean;
+  connectionStatus: GoogleCalendarConnectionStatus | null;
 }
 
 interface PlanOverview {
@@ -63,10 +70,14 @@ export function SettingsOverview({
   // from blanking the rest of the landing.
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus | null>(null);
   const [whatsappLoading, setWhatsappLoading] = useState(true);
+  const [googleCalendar, setGoogleCalendar] =
+    useState<GoogleCalendarStatus | null>(null);
+  const [googleCalendarLoading, setGoogleCalendarLoading] = useState(true);
   const [planInfo, setPlanInfo] = useState<PlanOverview | null>(null);
+  const userId = user?.id ?? null;
 
   useEffect(() => {
-    if (!user || !accountId) return;
+    if (!userId || !accountId) return;
     let cancelled = false;
     fetch('/api/billing/subscription', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -87,10 +98,10 @@ export function SettingsOverview({
     return () => {
       cancelled = true;
     };
-  }, [user, accountId]);
+  }, [userId, accountId]);
 
   useEffect(() => {
-    if (!user || !accountId) return;
+    if (!userId || !accountId) return;
     let cancelled = false;
     const supabase = createClient();
     const acctId = accountId;
@@ -172,10 +183,39 @@ export function SettingsOverview({
       setWhatsappLoading(false);
     })();
 
+    // Google Calendar connection status — independent fetch.
+    (async () => {
+      setGoogleCalendarLoading(true);
+      try {
+        const res = await fetch('/api/integrations/google-calendar/config', {
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          if (!cancelled) setGoogleCalendar(null);
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as {
+          configured?: boolean;
+          secret_corrupted?: boolean;
+          connection?: { status?: GoogleCalendarConnectionStatus } | null;
+        } | null;
+        if (cancelled || !data) return;
+        setGoogleCalendar({
+          configured: Boolean(data.configured),
+          secretCorrupted: Boolean(data.secret_corrupted),
+          connectionStatus: data.connection?.status ?? null,
+        });
+      } catch {
+        if (!cancelled) setGoogleCalendar(null);
+      } finally {
+        if (!cancelled) setGoogleCalendarLoading(false);
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, [user?.id, accountId, canManageMembers]);
+  }, [userId, accountId, canManageMembers]);
 
   const displayName = profile?.full_name || profile?.email || t('yourAccount');
   const initial = (profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase();
@@ -207,6 +247,27 @@ export function SettingsOverview({
           <StatusDot tone="muted" /> {t('needsReconnecting')}
         </>
       ),
+    },
+    {
+      section: 'google-calendar',
+      loading: googleCalendarLoading,
+      subtitle:
+        googleCalendar?.secretCorrupted ||
+        googleCalendar?.connectionStatus === 'error' ? (
+          <>
+            <StatusDot tone="muted" /> {t('needsReconnecting')}
+          </>
+        ) : !googleCalendar?.configured ? (
+          t('notSetup')
+        ) : googleCalendar.connectionStatus === 'active' ? (
+          <>
+            <StatusDot tone="ok" /> {t('connected')}
+          </>
+        ) : (
+          <>
+            <StatusDot tone="muted" /> {t('readyToConnect')}
+          </>
+        ),
     },
     {
       section: 'members',
@@ -291,7 +352,7 @@ export function SettingsOverview({
             <div className="flex flex-wrap items-center gap-2">
               <CreditCard className="size-4 text-muted-foreground" />
               <span className="text-sm font-semibold text-foreground">
-                Current Plan
+                {t('currentPlan')}
               </span>
               <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold uppercase text-primary">
                 {planInfo.planName}
@@ -311,27 +372,27 @@ export function SettingsOverview({
               href="/settings/billing"
               className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
             >
-              Manage Plan &amp; Billing
+              {t('managePlanBilling')}
               <ChevronRight className="size-3.5" />
             </Link>
           </div>
 
           <div className="mt-4 grid gap-2 text-xs sm:grid-cols-3">
             <div className="rounded-md bg-muted/50 px-3 py-2">
-              <span className="text-muted-foreground">Team Agents: </span>
+              <span className="text-muted-foreground">{t('teamAgentsLabel')} </span>
               <span className="font-medium text-foreground">
                 {planInfo.usage.agents} / {planInfo.limits.maxAgents}
               </span>
             </div>
             <div className="rounded-md bg-muted/50 px-3 py-2">
-              <span className="text-muted-foreground">Contacts: </span>
+              <span className="text-muted-foreground">{t('contactsLabel')} </span>
               <span className="font-medium text-foreground">
                 {planInfo.usage.contacts.toLocaleString()} /{' '}
                 {planInfo.limits.maxContacts.toLocaleString()}
               </span>
             </div>
             <div className="rounded-md bg-muted/50 px-3 py-2">
-              <span className="text-muted-foreground">Broadcasts / mo: </span>
+              <span className="text-muted-foreground">{t('broadcastsPerMonthLabel')} </span>
               <span className="font-medium text-foreground">
                 {planInfo.usage.broadcastsThisMonth.toLocaleString()} /{' '}
                 {planInfo.limits.maxBroadcastsPerMonth.toLocaleString()}
@@ -341,9 +402,9 @@ export function SettingsOverview({
 
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
             {[
-              { label: 'Automations & Flows', on: planInfo.limits.automationsEnabled },
-              { label: 'AI Assistant', on: planInfo.limits.aiEnabled },
-              { label: 'Public REST API', on: planInfo.limits.publicApiEnabled },
+              { label: t('featureAutomationsFlows'), on: planInfo.limits.automationsEnabled },
+              { label: t('featureAiAssistant'), on: planInfo.limits.aiEnabled },
+              { label: t('featurePublicApi'), on: planInfo.limits.publicApiEnabled },
             ].map((feat) => (
               <span
                 key={feat.label}
